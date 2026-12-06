@@ -53,3 +53,8 @@ The pipeline follows five main stages:
 ```bash
 git clone https://github.com/YOUR-USERNAME/openalex-research-papers-etl.git
 cd openalex-research-papers-etl
+
+
+## Logging and request retries
+
+The ETL emits timestamped, key-value log events for extraction, transformation, cleaning, loading, validation, and completion. Connection errors, timeouts, HTTP 429, and selected 5xx responses are retried up to three times with bounded exponential backoff; numeric `Retry-After` values are honored. Other HTTP errors fail immediately. A failure summary names the stage and error type, and the script exits with status 1 when a stage fails.
