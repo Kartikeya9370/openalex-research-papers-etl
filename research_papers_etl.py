@@ -1,5 +1,8 @@
+import logging
 import os
 import sqlite3
+import time
+
 import requests
 import pandas as pd
 
@@ -15,24 +18,84 @@ PER_PAGE = 50
 
 OPENALEX_API_KEY = os.getenv("OPENALEX_API_KEY")
 
+MAX_RETRIES = 3
+BACKOFF_FACTOR_SECONDS = 1.0
+MAX_BACKOFF_SECONDS = 30.0
+REQUEST_TIMEOUT_SECONDS = 30
+RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(name)s %(message)s",
+)
+logger = logging.getLogger(__name__)
+
+
+def _retry_delay(attempt, response=None):
+    """Return a bounded exponential delay, honoring a numeric Retry-After header when present."""
+    if response is not None:
+        retry_after = response.headers.get("Retry-After")
+        if retry_after:
+            try:
+                return min(max(float(retry_after), 0.0), MAX_BACKOFF_SECONDS)
+            except ValueError:
+                pass
+    return min(BACKOFF_FACTOR_SECONDS * (2**attempt), MAX_BACKOFF_SECONDS)
+
 
 def extract_papers():
-  
     params = {
         "search": SEARCH_TOPIC,
         "filter": f"publication_year:{START_YEAR}-{END_YEAR},type:article",
-        "per_page": PER_PAGE
+        "per_page": PER_PAGE,
     }
 
-    
     if OPENALEX_API_KEY:
         params["api_key"] = OPENALEX_API_KEY
 
-    response = requests.get(API_URL, params=params, timeout=30)
-    response.raise_for_status()
+    for attempt in range(MAX_RETRIES + 1):
+        try:
+            response = requests.get(API_URL, params=params, timeout=REQUEST_TIMEOUT_SECONDS)
+        except requests.exceptions.SSLError:
+            raise
+        except (requests.exceptions.ConnectionError, requests.exceptions.Timeout) as error:
+            if attempt >= MAX_RETRIES:
+                raise
+            delay = _retry_delay(attempt)
+            logger.warning(
+                "event=openalex_retry reason=%s attempt=%s retries_remaining=%s wait_seconds=%.1f",
+                type(error).__name__,
+                attempt + 1,
+                MAX_RETRIES - attempt,
+                delay,
+            )
+            time.sleep(delay)
+            continue
 
-    return response.json()
+        if response.status_code in RETRYABLE_STATUS_CODES:
+            if attempt >= MAX_RETRIES:
+                response.raise_for_status()
+            delay = _retry_delay(attempt, response)
+            logger.warning(
+                "event=openalex_retry status_code=%s attempt=%s retries_remaining=%s wait_seconds=%.1f",
+                response.status_code,
+                attempt + 1,
+                MAX_RETRIES - attempt,
+                delay,
+            )
+            time.sleep(delay)
+            continue
 
+        response.raise_for_status()
+        payload = response.json()
+        results = payload.get("results")
+        if not isinstance(results, list):
+            raise ValueError("OpenAlex response is missing a results list")
+
+        logger.info("event=openalex_extracted records=%s", len(results))
+        return payload
+
+    raise RuntimeError("OpenAlex request ended without a response")
 
 def transform_to_dataframe(data):
     
@@ -165,56 +228,85 @@ def get_sql_summary(db_name=DB_NAME, table_name=TABLE_NAME):
     return summary_df, papers_per_year_df, top_cited_df
 
 
+def _log_failure_summary(stage, error, counts):
+    """Log a safe, machine-readable summary without echoing request URLs or API keys."""
+    response = getattr(error, "response", None)
+    status_code = getattr(response, "status_code", None)
+    logger.error(
+        "event=etl_failure_summary stage=%s error_type=%s status_code=%s raw_papers=%s transformed_rows=%s cleaned_rows=%s",
+        stage,
+        type(error).__name__,
+        status_code,
+        counts.get("raw_papers", 0),
+        counts.get("transformed_rows", 0),
+        counts.get("cleaned_rows", 0),
+    )
+
+
 def main():
-    """
-    Run the ETL pipeline:
-    Extract -> Transform -> Clean -> Load -> Validate
-    """
+    """Run the ETL pipeline and return a nonzero exit code for any failed stage."""
+    stage = "startup"
+    counts = {
+        "raw_papers": 0,
+        "transformed_rows": 0,
+        "cleaned_rows": 0,
+    }
+    logger.info(
+        "event=etl_started topic=%s start_year=%s end_year=%s per_page=%s",
+        SEARCH_TOPIC,
+        START_YEAR,
+        END_YEAR,
+        PER_PAGE,
+    )
+
     try:
-        print("Starting Research Papers ETL pipeline...")
-
+        stage = "extract"
         raw_data = extract_papers()
-        print("Extraction completed successfully.")
+        counts["raw_papers"] = len(raw_data["results"])
 
+        stage = "transform"
         df = transform_to_dataframe(raw_data)
-        print(f"Raw rows extracted: {len(df)}")
+        counts["transformed_rows"] = len(df)
+        logger.info("event=transform_complete rows=%s", counts["transformed_rows"])
 
+        stage = "clean"
         cleaned_df = clean_papers_data(df)
-        print(f"Cleaned rows ready for loading: {len(cleaned_df)}")
-        print("Transformation and cleaning completed successfully.")
+        counts["cleaned_rows"] = len(cleaned_df)
+        logger.info("event=clean_complete rows=%s", counts["cleaned_rows"])
 
+        stage = "load"
         load_to_sqlite(cleaned_df)
-        print(f"Data loaded successfully into '{DB_NAME}' (table: '{TABLE_NAME}').")
+        logger.info("event=load_complete database=%s table=%s", DB_NAME, TABLE_NAME)
 
+        stage = "validate"
         preview_df = read_from_sqlite()
+        summary_df, papers_per_year_df, top_cited_df = get_sql_summary()
+        logger.info(
+            "event=validation_complete rows=%s years=%s",
+            counts["cleaned_rows"],
+            len(papers_per_year_df),
+        )
+
         print("\nPreview of data read from SQLite:")
         print(preview_df)
-
-        summary_df, papers_per_year_df, top_cited_df = get_sql_summary()
-
         print("\nSQL validation summary:")
         print(summary_df)
-
         print("\nPapers per year:")
         print(papers_per_year_df)
-
         print("\nTop 5 most cited papers:")
         print(top_cited_df)
 
-        print("\nETL pipeline completed successfully.")
-
-    except requests.exceptions.RequestException as e:
-        print(f"API request error: {e}")
-
-    except sqlite3.Error as e:
-        print(f"Database error: {e}")
-
-    except KeyError as e:
-        print(f"Missing expected key in API response: {e}")
-
-    except Exception as e:
-        print(f"Unexpected error: {e}")
+        logger.info(
+            "event=etl_complete status=success raw_papers=%s transformed_rows=%s cleaned_rows=%s",
+            counts["raw_papers"],
+            counts["transformed_rows"],
+            counts["cleaned_rows"],
+        )
+        return 0
+    except Exception as error:
+        _log_failure_summary(stage, error, counts)
+        return 1
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
