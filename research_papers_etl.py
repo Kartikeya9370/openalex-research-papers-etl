@@ -1,3 +1,4 @@
+import argparse
 import logging
 import os
 import sqlite3
@@ -283,8 +284,26 @@ def _log_failure_summary(stage, error, counts):
     )
 
 
-def main():
+def parse_args(argv=None):
+    """Parse configurable extraction and database options while preserving project defaults."""
+    parser = argparse.ArgumentParser(description="Extract OpenAlex papers into SQLite.")
+    parser.add_argument("--search-topic", default=SEARCH_TOPIC, help=f"OpenAlex search topic (default: {SEARCH_TOPIC})")
+    parser.add_argument("--start-year", type=int, default=START_YEAR, help=f"First publication year (default: {START_YEAR})")
+    parser.add_argument("--end-year", type=int, default=END_YEAR, help=f"Last publication year (default: {END_YEAR})")
+    parser.add_argument("--per-page", type=int, default=PER_PAGE, help=f"OpenAlex page size (default: {PER_PAGE})")
+    parser.add_argument("--database", default=DB_NAME, help=f"SQLite output path (default: {DB_NAME})")
+    return parser.parse_args(argv)
+
+
+def main(args=None):
     """Run the ETL pipeline and return a nonzero exit code for any failed stage."""
+    global SEARCH_TOPIC, START_YEAR, END_YEAR, PER_PAGE, DB_NAME
+    args = args or parse_args([])
+    SEARCH_TOPIC = args.search_topic
+    START_YEAR = args.start_year
+    END_YEAR = args.end_year
+    PER_PAGE = args.per_page
+    DB_NAME = args.database
     stage = "startup"
     counts = {
         "raw_papers": 0,
@@ -362,4 +381,4 @@ def main():
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main(parse_args()))
