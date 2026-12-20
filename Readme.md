@@ -32,7 +32,7 @@ The pipeline follows five main stages:
    Standardizes dates and numeric fields, fills missing text values, handles missing open-access flags, removes invalid records, and drops duplicate papers.
 
 4. **Load**  
-   Loads the cleaned dataset into a SQLite database table named `research_papers`.
+   Loads papers into an indexed SQLite table keyed by OpenAlex paper ID. Repeated runs update existing papers instead of replacing the table or creating duplicate rows.
 
 5. **Validate**  
    Runs SQL queries to preview loaded records and generate summary statistics.
