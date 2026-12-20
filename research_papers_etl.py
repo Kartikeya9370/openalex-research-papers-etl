@@ -216,10 +216,69 @@ def clean_papers_data(df):
 
 
 def load_to_sqlite(df, db_name=DB_NAME, table_name=TABLE_NAME):
-  
+    """Create the target schema once, then upsert papers by their stable OpenAlex ID."""
+    if not table_name.replace("_", "").isalnum():
+        raise ValueError("table_name must contain only letters, numbers, and underscores")
+
+    columns = list(df.columns)
+    if "paper_id" not in columns:
+        raise ValueError("Cannot load papers without a paper_id column")
+
+    def quote(identifier):
+        return '"' + identifier.replace('"', '""') + '"'
+
+    def sql_type(series):
+        if pd.api.types.is_bool_dtype(series) or pd.api.types.is_integer_dtype(series):
+            return "INTEGER"
+        if pd.api.types.is_float_dtype(series):
+            return "REAL"
+        return "TEXT"
+
+    definitions = []
+    for column in columns:
+        constraint = " PRIMARY KEY NOT NULL" if column == "paper_id" else ""
+        definitions.append(f"{quote(column)} {sql_type(df[column])}{constraint}")
+
     connection = sqlite3.connect(db_name)
-    df.to_sql(table_name, connection, if_exists="replace", index=False)
-    connection.close()
+    try:
+        connection.execute(
+            f"CREATE TABLE IF NOT EXISTS {quote(table_name)} ({', '.join(definitions)})"
+        )
+        connection.execute(
+            f"CREATE INDEX IF NOT EXISTS {quote(table_name + '_publication_year_idx')} "
+            f"ON {quote(table_name)} ({quote('publication_year')})"
+            if "publication_year" in columns
+            else "SELECT 1"
+        )
+
+        if df.empty:
+            connection.commit()
+            return
+
+        value_placeholders = ", ".join("?" for _ in columns)
+        column_names = ", ".join(quote(column) for column in columns)
+        updates = ", ".join(
+            f"{quote(column)} = excluded.{quote(column)}"
+            for column in columns
+            if column != "paper_id"
+        )
+        conflict_action = f"DO UPDATE SET {updates}" if updates else "DO NOTHING"
+        sql = (
+            f"INSERT INTO {quote(table_name)} ({column_names}) VALUES ({value_placeholders}) "
+            f"ON CONFLICT({quote('paper_id')}) {conflict_action}"
+        )
+
+        def normalize(value):
+            if pd.isna(value):
+                return None
+            return value.item() if hasattr(value, "item") else value
+
+        rows = [tuple(normalize(value) for value in row) for row in df.itertuples(index=False, name=None)]
+        connection.executemany(sql, rows)
+        connection.commit()
+        logger.info("event=sqlite_upsert rows=%s table=%s", len(rows), table_name)
+    finally:
+        connection.close()
 
 
 def read_from_sqlite(db_name=DB_NAME, table_name=TABLE_NAME):
