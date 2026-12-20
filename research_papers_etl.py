@@ -146,6 +146,46 @@ def transform_to_dataframe(data):
     return df
 
 
+def quality_check_papers(df, expected_rows=None):
+    """Return actionable quality issues for paper identifiers, dates, duplicates, and row drift."""
+    issues = []
+    if "paper_id" not in df.columns:
+        issues.append("missing required column 'paper_id'")
+        missing_ids = len(df)
+        duplicate_ids = 0
+    else:
+        missing_ids = int(df["paper_id"].isna().sum())
+        duplicate_ids = int(df["paper_id"].dropna().duplicated().sum())
+        if missing_ids:
+            issues.append(f"{missing_ids} row(s) have no paper_id; check OpenAlex work IDs")
+        if duplicate_ids:
+            issues.append(f"{duplicate_ids} duplicate paper_id value(s); deduplicate the API results")
+
+    if "publication_date" not in df.columns:
+        invalid_dates = len(df)
+        issues.append("missing required column 'publication_date'")
+    else:
+        invalid_dates = int(pd.to_datetime(df["publication_date"], errors="coerce").isna().sum())
+        if invalid_dates:
+            issues.append(
+                f"{invalid_dates} row(s) have missing or invalid publication_date; inspect source records"
+            )
+
+    if expected_rows is not None and len(df) != expected_rows:
+        issues.append(
+            f"row-count drift: expected {expected_rows} transformed row(s) from API results, got {len(df)}"
+        )
+
+    return {
+        "ok": not issues,
+        "row_count": len(df),
+        "missing_ids": missing_ids,
+        "duplicate_ids": duplicate_ids,
+        "invalid_dates": invalid_dates,
+        "issues": issues,
+    }
+
+
 def clean_papers_data(df):
    
     if df.empty:
@@ -268,6 +308,19 @@ def main():
         df = transform_to_dataframe(raw_data)
         counts["transformed_rows"] = len(df)
         logger.info("event=transform_complete rows=%s", counts["transformed_rows"])
+
+        stage = "quality_check"
+        quality = quality_check_papers(df, expected_rows=counts["raw_papers"])
+        if not quality["ok"]:
+            logger.error("event=data_quality_failed issues=%s", "; ".join(quality["issues"]))
+            raise ValueError("; ".join(quality["issues"]))
+        logger.info(
+            "event=data_quality_passed rows=%s missing_ids=%s duplicates=%s invalid_dates=%s",
+            quality["row_count"],
+            quality["missing_ids"],
+            quality["duplicate_ids"],
+            quality["invalid_dates"],
+        )
 
         stage = "clean"
         cleaned_df = clean_papers_data(df)
