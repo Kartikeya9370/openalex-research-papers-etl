@@ -4,8 +4,8 @@ import os
 import sqlite3
 import time
 
-import requests
 import pandas as pd
+import requests
 
 API_URL = "https://api.openalex.org/works"
 DB_NAME = "research_papers_etl.db"
@@ -98,8 +98,9 @@ def extract_papers():
 
     raise RuntimeError("OpenAlex request ended without a response")
 
+
 def transform_to_dataframe(data):
-    
+
     results = data.get("results", [])
     rows = []
 
@@ -138,7 +139,7 @@ def transform_to_dataframe(data):
             "language": work.get("language"),
             "doi": work.get("doi"),
             "paper_url": work.get("primary_location", {}).get("landing_page_url"),
-            "search_topic": SEARCH_TOPIC
+            "search_topic": SEARCH_TOPIC,
         }
 
         rows.append(row)
@@ -160,7 +161,9 @@ def quality_check_papers(df, expected_rows=None):
         if missing_ids:
             issues.append(f"{missing_ids} row(s) have no paper_id; check OpenAlex work IDs")
         if duplicate_ids:
-            issues.append(f"{duplicate_ids} duplicate paper_id value(s); deduplicate the API results")
+            issues.append(
+                f"{duplicate_ids} duplicate paper_id value(s); deduplicate the API results"
+            )
 
     if "publication_date" not in df.columns:
         invalid_dates = len(df)
@@ -188,10 +191,9 @@ def quality_check_papers(df, expected_rows=None):
 
 
 def clean_papers_data(df):
-   
+
     if df.empty:
         return df
-
 
     df["publication_date"] = pd.to_datetime(df["publication_date"], errors="coerce")
 
@@ -199,18 +201,22 @@ def clean_papers_data(df):
     for col in numeric_cols:
         df[col] = pd.to_numeric(df[col], errors="coerce")
 
-
     df["is_open_access"] = df["is_open_access"].fillna(False)
 
-
-    text_cols = ["title", "oa_status", "journal_name", "first_author", "language", "doi", "paper_url"]
+    text_cols = [
+        "title",
+        "oa_status",
+        "journal_name",
+        "first_author",
+        "language",
+        "doi",
+        "paper_url",
+    ]
     for col in text_cols:
         df[col] = df[col].fillna("Unknown")
 
-
     df = df.dropna(subset=["paper_id", "publication_year"])
 
-   
     df = df.drop_duplicates(subset=["paper_id"]).reset_index(drop=True)
 
     return df
@@ -274,7 +280,10 @@ def load_to_sqlite(df, db_name=DB_NAME, table_name=TABLE_NAME):
                 return None
             return value.item() if hasattr(value, "item") else value
 
-        rows = [tuple(normalize(value) for value in row) for row in df.itertuples(index=False, name=None)]
+        rows = [
+            tuple(normalize(value) for value in row)
+            for row in df.itertuples(index=False, name=None)
+        ]
         connection.executemany(sql, rows)
         connection.commit()
         logger.info("event=sqlite_upsert rows=%s table=%s", len(rows), table_name)
@@ -283,7 +292,7 @@ def load_to_sqlite(df, db_name=DB_NAME, table_name=TABLE_NAME):
 
 
 def read_from_sqlite(db_name=DB_NAME, table_name=TABLE_NAME):
-   
+
     connection = sqlite3.connect(db_name)
     query = f"SELECT * FROM {table_name} LIMIT 10;"
     df_preview = pd.read_sql_query(query, connection)
@@ -346,11 +355,29 @@ def _log_failure_summary(stage, error, counts):
 def parse_args(argv=None):
     """Parse configurable extraction and database options while preserving project defaults."""
     parser = argparse.ArgumentParser(description="Extract OpenAlex papers into SQLite.")
-    parser.add_argument("--search-topic", default=SEARCH_TOPIC, help=f"OpenAlex search topic (default: {SEARCH_TOPIC})")
-    parser.add_argument("--start-year", type=int, default=START_YEAR, help=f"First publication year (default: {START_YEAR})")
-    parser.add_argument("--end-year", type=int, default=END_YEAR, help=f"Last publication year (default: {END_YEAR})")
-    parser.add_argument("--per-page", type=int, default=PER_PAGE, help=f"OpenAlex page size (default: {PER_PAGE})")
-    parser.add_argument("--database", default=DB_NAME, help=f"SQLite output path (default: {DB_NAME})")
+    parser.add_argument(
+        "--search-topic",
+        default=SEARCH_TOPIC,
+        help=f"OpenAlex search topic (default: {SEARCH_TOPIC})",
+    )
+    parser.add_argument(
+        "--start-year",
+        type=int,
+        default=START_YEAR,
+        help=f"First publication year (default: {START_YEAR})",
+    )
+    parser.add_argument(
+        "--end-year",
+        type=int,
+        default=END_YEAR,
+        help=f"Last publication year (default: {END_YEAR})",
+    )
+    parser.add_argument(
+        "--per-page", type=int, default=PER_PAGE, help=f"OpenAlex page size (default: {PER_PAGE})"
+    )
+    parser.add_argument(
+        "--database", default=DB_NAME, help=f"SQLite output path (default: {DB_NAME})"
+    )
     return parser.parse_args(argv)
 
 

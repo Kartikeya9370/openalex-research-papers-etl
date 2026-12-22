@@ -7,13 +7,17 @@ from research_papers_etl import load_to_sqlite
 
 def test_repeated_load_upserts_by_paper_id_and_keeps_other_rows(tmp_path):
     database = tmp_path / "papers.sqlite"
-    first = pd.DataFrame([
-        {"paper_id": "W1", "title": "Original", "publication_year": 2024},
-        {"paper_id": "W2", "title": "Second", "publication_year": 2025},
-    ])
-    updated = pd.DataFrame([
-        {"paper_id": "W1", "title": "Updated", "publication_year": 2026},
-    ])
+    first = pd.DataFrame(
+        [
+            {"paper_id": "W1", "title": "Original", "publication_year": 2024},
+            {"paper_id": "W2", "title": "Second", "publication_year": 2025},
+        ]
+    )
+    updated = pd.DataFrame(
+        [
+            {"paper_id": "W1", "title": "Updated", "publication_year": 2026},
+        ]
+    )
 
     load_to_sqlite(first, str(database))
     load_to_sqlite(updated, str(database))

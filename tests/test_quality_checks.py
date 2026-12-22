@@ -4,10 +4,12 @@ from research_papers_etl import quality_check_papers
 
 
 def test_quality_report_passes_for_unique_ids_valid_dates_and_matching_rows():
-    frame = pd.DataFrame({
-        "paper_id": ["https://openalex.org/W1", "https://openalex.org/W2"],
-        "publication_date": ["2025-01-02", "2024-12-31"],
-    })
+    frame = pd.DataFrame(
+        {
+            "paper_id": ["https://openalex.org/W1", "https://openalex.org/W2"],
+            "publication_date": ["2025-01-02", "2024-12-31"],
+        }
+    )
 
     report = quality_check_papers(frame, expected_rows=2)
 
@@ -22,10 +24,12 @@ def test_quality_report_passes_for_unique_ids_valid_dates_and_matching_rows():
 
 
 def test_quality_report_names_null_ids_duplicates_invalid_dates_and_row_drift():
-    frame = pd.DataFrame({
-        "paper_id": ["https://openalex.org/W1", "https://openalex.org/W1", None],
-        "publication_date": ["2025-01-02", "not-a-date", None],
-    })
+    frame = pd.DataFrame(
+        {
+            "paper_id": ["https://openalex.org/W1", "https://openalex.org/W1", None],
+            "publication_date": ["2025-01-02", "not-a-date", None],
+        }
+    )
 
     report = quality_check_papers(frame, expected_rows=4)
 
