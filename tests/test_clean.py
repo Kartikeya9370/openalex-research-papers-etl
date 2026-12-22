@@ -1,4 +1,5 @@
 import sqlite3
+from contextlib import closing
 
 import pandas as pd
 
@@ -43,7 +44,7 @@ def test_missing_open_access_flags_load_as_integers(tmp_path):
 
     load_to_sqlite(clean_papers_data(transform_to_dataframe(payload)), str(database))
 
-    with sqlite3.connect(database) as connection:
+    with closing(sqlite3.connect(database)) as connection:
         rows = connection.execute(
             "SELECT paper_id, is_open_access, typeof(is_open_access) "
             "FROM research_papers ORDER BY paper_id"

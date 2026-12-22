@@ -3,6 +3,7 @@ import logging
 import os
 import sqlite3
 import time
+from contextlib import closing
 
 import pandas as pd
 import requests
@@ -336,16 +337,12 @@ def load_to_sqlite(df, db_name=DB_NAME, table_name=TABLE_NAME):
 
 def read_from_sqlite(db_name=DB_NAME, table_name=TABLE_NAME):
 
-    connection = sqlite3.connect(db_name)
     query = f"SELECT * FROM {table_name} LIMIT 10;"
-    df_preview = pd.read_sql_query(query, connection)
-    connection.close()
-    return df_preview
+    with closing(sqlite3.connect(db_name)) as connection:
+        return pd.read_sql_query(query, connection)
 
 
 def get_sql_summary(db_name=DB_NAME, table_name=TABLE_NAME):
-
-    connection = sqlite3.connect(db_name)
 
     summary_query = f"""
     SELECT
@@ -371,11 +368,10 @@ def get_sql_summary(db_name=DB_NAME, table_name=TABLE_NAME):
     LIMIT 5;
     """
 
-    summary_df = pd.read_sql_query(summary_query, connection)
-    papers_per_year_df = pd.read_sql_query(papers_per_year_query, connection)
-    top_cited_df = pd.read_sql_query(top_cited_query, connection)
-
-    connection.close()
+    with closing(sqlite3.connect(db_name)) as connection:
+        summary_df = pd.read_sql_query(summary_query, connection)
+        papers_per_year_df = pd.read_sql_query(papers_per_year_query, connection)
+        top_cited_df = pd.read_sql_query(top_cited_query, connection)
 
     return summary_df, papers_per_year_df, top_cited_df
 

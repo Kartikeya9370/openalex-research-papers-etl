@@ -1,4 +1,5 @@
 import sqlite3
+from contextlib import closing
 
 import pandas as pd
 
@@ -22,7 +23,7 @@ def test_repeated_load_upserts_by_paper_id_and_keeps_other_rows(tmp_path):
     load_to_sqlite(first, str(database))
     load_to_sqlite(updated, str(database))
 
-    with sqlite3.connect(database) as connection:
+    with closing(sqlite3.connect(database)) as connection:
         rows = connection.execute(
             "SELECT paper_id, title, publication_year FROM research_papers ORDER BY paper_id"
         ).fetchall()
@@ -44,7 +45,7 @@ def test_load_stores_parsed_publication_dates_as_text(tmp_path):
 
     load_to_sqlite(frame, str(database))
 
-    with sqlite3.connect(database) as connection:
+    with closing(sqlite3.connect(database)) as connection:
         rows = connection.execute(
             "SELECT paper_id, publication_date FROM research_papers ORDER BY paper_id"
         ).fetchall()
@@ -73,7 +74,7 @@ def test_load_upserts_into_legacy_table_created_by_to_sql(tmp_path):
     load_to_sqlite(updated, str(database))
     load_to_sqlite(updated, str(database))
 
-    with sqlite3.connect(database) as connection:
+    with closing(sqlite3.connect(database)) as connection:
         rows = connection.execute(
             "SELECT paper_id, title FROM research_papers ORDER BY paper_id"
         ).fetchall()

@@ -1,4 +1,5 @@
 import sqlite3
+from contextlib import closing
 
 import pytest
 
@@ -28,7 +29,7 @@ def test_main_loads_fixture_into_requested_database(offline_etl, tmp_path):
     assert database.exists()
     assert not (tmp_path / "research_papers_etl.db").exists()
 
-    with sqlite3.connect(database) as connection:
+    with closing(sqlite3.connect(database)) as connection:
         rows = connection.execute(
             "SELECT paper_id, publication_date, is_open_access, journal_name, doi "
             "FROM research_papers ORDER BY paper_id"
@@ -60,7 +61,7 @@ def test_main_is_repeatable_without_duplicates(offline_etl, tmp_path):
     assert offline_etl.main(args) == 0
     assert offline_etl.main(args) == 0
 
-    with sqlite3.connect(database) as connection:
+    with closing(sqlite3.connect(database)) as connection:
         assert connection.execute("SELECT COUNT(*) FROM research_papers").fetchone() == (3,)
 
 
