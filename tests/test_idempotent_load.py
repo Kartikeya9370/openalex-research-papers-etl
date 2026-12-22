@@ -50,3 +50,32 @@ def test_load_stores_parsed_publication_dates_as_text(tmp_path):
         ).fetchall()
 
     assert rows == [("W1", "2024-01-26 00:00:00"), ("W2", None)]
+
+
+def test_load_upserts_into_legacy_table_created_by_to_sql(tmp_path):
+    database = tmp_path / "legacy.sqlite"
+    legacy = pd.DataFrame(
+        [
+            {"paper_id": "W1", "title": "Original", "publication_year": 2024},
+            {"paper_id": "W2", "title": "Second", "publication_year": 2025},
+        ]
+    )
+    connection = sqlite3.connect(database)
+    legacy.to_sql("research_papers", connection, if_exists="replace", index=False)
+    connection.close()
+
+    updated = pd.DataFrame(
+        [
+            {"paper_id": "W1", "title": "Updated", "publication_year": 2024},
+            {"paper_id": "W3", "title": "New", "publication_year": 2026},
+        ]
+    )
+    load_to_sqlite(updated, str(database))
+    load_to_sqlite(updated, str(database))
+
+    with sqlite3.connect(database) as connection:
+        rows = connection.execute(
+            "SELECT paper_id, title FROM research_papers ORDER BY paper_id"
+        ).fetchall()
+
+    assert rows == [("W1", "Updated"), ("W2", "Second"), ("W3", "New")]

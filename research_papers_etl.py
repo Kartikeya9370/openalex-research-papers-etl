@@ -251,6 +251,18 @@ def load_to_sqlite(df, db_name=DB_NAME, table_name=TABLE_NAME):
         connection.execute(
             f"CREATE TABLE IF NOT EXISTS {quote(table_name)} ({', '.join(definitions)})"
         )
+        # Tables written by the original df.to_sql(if_exists="replace") version have no
+        # primary key, so ON CONFLICT(paper_id) would fail. Give them a unique index instead.
+        primary_keys = [
+            column_info[1]
+            for column_info in connection.execute(f"PRAGMA table_info({quote(table_name)})")
+            if column_info[5]
+        ]
+        if primary_keys != ["paper_id"]:
+            connection.execute(
+                f"CREATE UNIQUE INDEX IF NOT EXISTS {quote(table_name + '_paper_id_uidx')} "
+                f"ON {quote(table_name)} ({quote('paper_id')})"
+            )
         connection.execute(
             f"CREATE INDEX IF NOT EXISTS {quote(table_name + '_publication_year_idx')} "
             f"ON {quote(table_name)} ({quote('publication_year')})"
