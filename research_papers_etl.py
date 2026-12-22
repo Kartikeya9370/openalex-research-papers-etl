@@ -226,7 +226,8 @@ def clean_papers_data(df):
     for col in numeric_cols:
         df[col] = pd.to_numeric(df[col], errors="coerce")
 
-    df["is_open_access"] = df["is_open_access"].fillna(False)
+    # astype(bool) keeps an INTEGER column in SQLite even when some flags were missing.
+    df["is_open_access"] = df["is_open_access"].fillna(False).astype(bool)
 
     text_cols = [
         "title",
