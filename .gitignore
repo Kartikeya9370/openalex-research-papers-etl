@@ -16,6 +16,6 @@ venv/
 .idea/
 .DS_Store
 
-# Locally generated SQLite outputs (the committed sample research_papers_etl.db stays tracked)
+# SQLite files written by local runs (the committed sample research_papers_etl.db stays tracked)
 *.db
 *.sqlite
