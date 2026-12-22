@@ -105,22 +105,24 @@ def transform_to_dataframe(data):
     rows = []
 
     for work in results:
-        authorships = work.get("authorships", [])
-        open_access = work.get("open_access", {})
-        primary_location = work.get("primary_location", {}) or {}
-        source = primary_location.get("source", {}) or {}
+        # OpenAlex returns explicit nulls (not just missing keys) for some nested
+        # objects, e.g. "primary_location": null, so normalise them with `or`.
+        authorships = work.get("authorships") or []
+        open_access = work.get("open_access") or {}
+        primary_location = work.get("primary_location") or {}
+        source = primary_location.get("source") or {}
 
         # First author name
         first_author = None
         if authorships:
-            first_author = authorships[0].get("author", {}).get("display_name")
+            first_author = (authorships[0].get("author") or {}).get("display_name")
 
         # Count unique institutions appearing across authorships
         institution_ids = set()
         for authorship in authorships:
-            institutions = authorship.get("institutions", [])
+            institutions = authorship.get("institutions") or []
             for institution in institutions:
-                inst_id = institution.get("id")
+                inst_id = (institution or {}).get("id")
                 if inst_id:
                     institution_ids.add(inst_id)
 
@@ -138,7 +140,7 @@ def transform_to_dataframe(data):
             "institutions_count": len(institution_ids),
             "language": work.get("language"),
             "doi": work.get("doi"),
-            "paper_url": work.get("primary_location", {}).get("landing_page_url"),
+            "paper_url": primary_location.get("landing_page_url"),
             "search_topic": SEARCH_TOPIC,
         }
 
