@@ -3,9 +3,10 @@ import logging
 import os
 import sqlite3
 import time
+from contextlib import closing
 
-import requests
 import pandas as pd
+import requests
 
 API_URL = "https://api.openalex.org/works"
 DB_NAME = "research_papers_etl.db"
@@ -15,6 +16,7 @@ SEARCH_TOPIC = "renewable energy"
 START_YEAR = 2024
 END_YEAR = 2026
 PER_PAGE = 50
+MAX_PER_PAGE = 200  # OpenAlex page-size limit
 
 
 OPENALEX_API_KEY = os.getenv("OPENALEX_API_KEY")
@@ -98,28 +100,49 @@ def extract_papers():
 
     raise RuntimeError("OpenAlex request ended without a response")
 
+
+PAPER_COLUMNS = [
+    "paper_id",
+    "title",
+    "publication_year",
+    "publication_date",
+    "cited_by_count",
+    "is_open_access",
+    "oa_status",
+    "journal_name",
+    "first_author",
+    "author_count",
+    "institutions_count",
+    "language",
+    "doi",
+    "paper_url",
+    "search_topic",
+]
+
+
 def transform_to_dataframe(data):
-    
     results = data.get("results", [])
     rows = []
 
     for work in results:
-        authorships = work.get("authorships", [])
-        open_access = work.get("open_access", {})
-        primary_location = work.get("primary_location", {}) or {}
-        source = primary_location.get("source", {}) or {}
+        # OpenAlex returns explicit nulls (not just missing keys) for some nested
+        # objects, e.g. "primary_location": null, so normalise them with `or`.
+        authorships = work.get("authorships") or []
+        open_access = work.get("open_access") or {}
+        primary_location = work.get("primary_location") or {}
+        source = primary_location.get("source") or {}
 
         # First author name
         first_author = None
         if authorships:
-            first_author = authorships[0].get("author", {}).get("display_name")
+            first_author = (authorships[0].get("author") or {}).get("display_name")
 
         # Count unique institutions appearing across authorships
         institution_ids = set()
         for authorship in authorships:
-            institutions = authorship.get("institutions", [])
+            institutions = authorship.get("institutions") or []
             for institution in institutions:
-                inst_id = institution.get("id")
+                inst_id = (institution or {}).get("id")
                 if inst_id:
                     institution_ids.add(inst_id)
 
@@ -137,19 +160,24 @@ def transform_to_dataframe(data):
             "institutions_count": len(institution_ids),
             "language": work.get("language"),
             "doi": work.get("doi"),
-            "paper_url": work.get("primary_location", {}).get("landing_page_url"),
-            "search_topic": SEARCH_TOPIC
+            "paper_url": primary_location.get("landing_page_url"),
+            "search_topic": SEARCH_TOPIC,
         }
 
         rows.append(row)
 
-    df = pd.DataFrame(rows)
+    # Fixed columns keep the schema stable even when the API returns no results.
+    df = pd.DataFrame(rows, columns=PAPER_COLUMNS)
     return df
 
 
 def quality_check_papers(df, expected_rows=None):
     """Return actionable quality issues for paper identifiers, dates, duplicates, and row drift."""
     issues = []
+    if df.empty:
+        issues.append(
+            "no papers to load: OpenAlex returned 0 results; widen --search-topic or the year range"
+        )
     if "paper_id" not in df.columns:
         issues.append("missing required column 'paper_id'")
         missing_ids = len(df)
@@ -160,7 +188,9 @@ def quality_check_papers(df, expected_rows=None):
         if missing_ids:
             issues.append(f"{missing_ids} row(s) have no paper_id; check OpenAlex work IDs")
         if duplicate_ids:
-            issues.append(f"{duplicate_ids} duplicate paper_id value(s); deduplicate the API results")
+            issues.append(
+                f"{duplicate_ids} duplicate paper_id value(s); deduplicate the API results"
+            )
 
     if "publication_date" not in df.columns:
         invalid_dates = len(df)
@@ -188,10 +218,9 @@ def quality_check_papers(df, expected_rows=None):
 
 
 def clean_papers_data(df):
-   
+
     if df.empty:
         return df
-
 
     df["publication_date"] = pd.to_datetime(df["publication_date"], errors="coerce")
 
@@ -199,18 +228,23 @@ def clean_papers_data(df):
     for col in numeric_cols:
         df[col] = pd.to_numeric(df[col], errors="coerce")
 
+    # astype(bool) keeps an INTEGER column in SQLite even when some flags were missing.
+    df["is_open_access"] = df["is_open_access"].fillna(False).astype(bool)
 
-    df["is_open_access"] = df["is_open_access"].fillna(False)
-
-
-    text_cols = ["title", "oa_status", "journal_name", "first_author", "language", "doi", "paper_url"]
+    text_cols = [
+        "title",
+        "oa_status",
+        "journal_name",
+        "first_author",
+        "language",
+        "doi",
+        "paper_url",
+    ]
     for col in text_cols:
         df[col] = df[col].fillna("Unknown")
 
-
     df = df.dropna(subset=["paper_id", "publication_year"])
 
-   
     df = df.drop_duplicates(subset=["paper_id"]).reset_index(drop=True)
 
     return df
@@ -245,6 +279,18 @@ def load_to_sqlite(df, db_name=DB_NAME, table_name=TABLE_NAME):
         connection.execute(
             f"CREATE TABLE IF NOT EXISTS {quote(table_name)} ({', '.join(definitions)})"
         )
+        # Tables written by the original df.to_sql(if_exists="replace") version have no
+        # primary key, so ON CONFLICT(paper_id) would fail. Give them a unique index instead.
+        primary_keys = [
+            column_info[1]
+            for column_info in connection.execute(f"PRAGMA table_info({quote(table_name)})")
+            if column_info[5]
+        ]
+        if primary_keys != ["paper_id"]:
+            connection.execute(
+                f"CREATE UNIQUE INDEX IF NOT EXISTS {quote(table_name + '_paper_id_uidx')} "
+                f"ON {quote(table_name)} ({quote('paper_id')})"
+            )
         connection.execute(
             f"CREATE INDEX IF NOT EXISTS {quote(table_name + '_publication_year_idx')} "
             f"ON {quote(table_name)} ({quote('publication_year')})"
@@ -272,9 +318,16 @@ def load_to_sqlite(df, db_name=DB_NAME, table_name=TABLE_NAME):
         def normalize(value):
             if pd.isna(value):
                 return None
+            if isinstance(value, pd.Timestamp):
+                # sqlite3 cannot bind pandas Timestamps; store the same text format
+                # that earlier df.to_sql() loads produced (e.g. "2024-01-26 00:00:00").
+                return value.strftime("%Y-%m-%d %H:%M:%S")
             return value.item() if hasattr(value, "item") else value
 
-        rows = [tuple(normalize(value) for value in row) for row in df.itertuples(index=False, name=None)]
+        rows = [
+            tuple(normalize(value) for value in row)
+            for row in df.itertuples(index=False, name=None)
+        ]
         connection.executemany(sql, rows)
         connection.commit()
         logger.info("event=sqlite_upsert rows=%s table=%s", len(rows), table_name)
@@ -283,17 +336,13 @@ def load_to_sqlite(df, db_name=DB_NAME, table_name=TABLE_NAME):
 
 
 def read_from_sqlite(db_name=DB_NAME, table_name=TABLE_NAME):
-   
-    connection = sqlite3.connect(db_name)
+
     query = f"SELECT * FROM {table_name} LIMIT 10;"
-    df_preview = pd.read_sql_query(query, connection)
-    connection.close()
-    return df_preview
+    with closing(sqlite3.connect(db_name)) as connection:
+        return pd.read_sql_query(query, connection)
 
 
 def get_sql_summary(db_name=DB_NAME, table_name=TABLE_NAME):
-
-    connection = sqlite3.connect(db_name)
 
     summary_query = f"""
     SELECT
@@ -319,11 +368,10 @@ def get_sql_summary(db_name=DB_NAME, table_name=TABLE_NAME):
     LIMIT 5;
     """
 
-    summary_df = pd.read_sql_query(summary_query, connection)
-    papers_per_year_df = pd.read_sql_query(papers_per_year_query, connection)
-    top_cited_df = pd.read_sql_query(top_cited_query, connection)
-
-    connection.close()
+    with closing(sqlite3.connect(db_name)) as connection:
+        summary_df = pd.read_sql_query(summary_query, connection)
+        papers_per_year_df = pd.read_sql_query(papers_per_year_query, connection)
+        top_cited_df = pd.read_sql_query(top_cited_query, connection)
 
     return summary_df, papers_per_year_df, top_cited_df
 
@@ -346,12 +394,35 @@ def _log_failure_summary(stage, error, counts):
 def parse_args(argv=None):
     """Parse configurable extraction and database options while preserving project defaults."""
     parser = argparse.ArgumentParser(description="Extract OpenAlex papers into SQLite.")
-    parser.add_argument("--search-topic", default=SEARCH_TOPIC, help=f"OpenAlex search topic (default: {SEARCH_TOPIC})")
-    parser.add_argument("--start-year", type=int, default=START_YEAR, help=f"First publication year (default: {START_YEAR})")
-    parser.add_argument("--end-year", type=int, default=END_YEAR, help=f"Last publication year (default: {END_YEAR})")
-    parser.add_argument("--per-page", type=int, default=PER_PAGE, help=f"OpenAlex page size (default: {PER_PAGE})")
-    parser.add_argument("--database", default=DB_NAME, help=f"SQLite output path (default: {DB_NAME})")
-    return parser.parse_args(argv)
+    parser.add_argument(
+        "--search-topic",
+        default=SEARCH_TOPIC,
+        help=f"OpenAlex search topic (default: {SEARCH_TOPIC})",
+    )
+    parser.add_argument(
+        "--start-year",
+        type=int,
+        default=START_YEAR,
+        help=f"First publication year (default: {START_YEAR})",
+    )
+    parser.add_argument(
+        "--end-year",
+        type=int,
+        default=END_YEAR,
+        help=f"Last publication year (default: {END_YEAR})",
+    )
+    parser.add_argument(
+        "--per-page", type=int, default=PER_PAGE, help=f"OpenAlex page size (default: {PER_PAGE})"
+    )
+    parser.add_argument(
+        "--database", default=DB_NAME, help=f"SQLite output path (default: {DB_NAME})"
+    )
+    args = parser.parse_args(argv)
+    if args.start_year > args.end_year:
+        parser.error("--start-year must be less than or equal to --end-year")
+    if not 1 <= args.per_page <= MAX_PER_PAGE:
+        parser.error(f"--per-page must be between 1 and {MAX_PER_PAGE} (OpenAlex limit)")
+    return args
 
 
 def main(args=None):
@@ -406,12 +477,12 @@ def main(args=None):
         logger.info("event=clean_complete rows=%s", counts["cleaned_rows"])
 
         stage = "load"
-        load_to_sqlite(cleaned_df)
+        load_to_sqlite(cleaned_df, DB_NAME)
         logger.info("event=load_complete database=%s table=%s", DB_NAME, TABLE_NAME)
 
         stage = "validate"
-        preview_df = read_from_sqlite()
-        summary_df, papers_per_year_df, top_cited_df = get_sql_summary()
+        preview_df = read_from_sqlite(DB_NAME)
+        summary_df, papers_per_year_df, top_cited_df = get_sql_summary(DB_NAME)
         logger.info(
             "event=validation_complete rows=%s years=%s",
             counts["cleaned_rows"],
