@@ -449,12 +449,12 @@ def main(args=None):
         logger.info("event=clean_complete rows=%s", counts["cleaned_rows"])
 
         stage = "load"
-        load_to_sqlite(cleaned_df)
+        load_to_sqlite(cleaned_df, DB_NAME)
         logger.info("event=load_complete database=%s table=%s", DB_NAME, TABLE_NAME)
 
         stage = "validate"
-        preview_df = read_from_sqlite()
-        summary_df, papers_per_year_df, top_cited_df = get_sql_summary()
+        preview_df = read_from_sqlite(DB_NAME)
+        summary_df, papers_per_year_df, top_cited_df = get_sql_summary(DB_NAME)
         logger.info(
             "event=validation_complete rows=%s years=%s",
             counts["cleaned_rows"],

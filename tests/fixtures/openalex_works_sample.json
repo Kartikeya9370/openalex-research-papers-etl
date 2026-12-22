@@ -1,0 +1,86 @@
+{
+  "meta": {"count": 3, "page": 1, "per_page": 50},
+  "results": [
+    {
+      "id": "https://openalex.org/W100000001",
+      "doi": "https://doi.org/10.0000/sample.1",
+      "display_name": "Sample paper on grid-scale storage",
+      "publication_year": 2024,
+      "publication_date": "2024-01-26",
+      "language": "en",
+      "type": "article",
+      "cited_by_count": 120,
+      "open_access": {"is_oa": true, "oa_status": "gold"},
+      "primary_location": {
+        "landing_page_url": "https://example.org/papers/1",
+        "source": {"id": "https://openalex.org/S1", "display_name": "Sample Energy Journal"}
+      },
+      "authorships": [
+        {
+          "author_position": "first",
+          "author": {"id": "https://openalex.org/A1", "display_name": "Ada Example"},
+          "institutions": [
+            {"id": "https://openalex.org/I1", "display_name": "Institute One"},
+            {"id": "https://openalex.org/I2", "display_name": "Institute Two"}
+          ]
+        },
+        {
+          "author_position": "last",
+          "author": {"id": "https://openalex.org/A2", "display_name": "Ben Example"},
+          "institutions": [{"id": "https://openalex.org/I1", "display_name": "Institute One"}]
+        }
+      ]
+    },
+    {
+      "id": "https://openalex.org/W100000002",
+      "doi": null,
+      "display_name": "Sample paper on offshore wind",
+      "publication_year": 2024,
+      "publication_date": "2024-06-01",
+      "language": "en",
+      "type": "article",
+      "cited_by_count": 4,
+      "open_access": {"is_oa": false, "oa_status": "closed"},
+      "primary_location": {"landing_page_url": "https://example.org/papers/2", "source": null},
+      "authorships": [
+        {
+          "author_position": "first",
+          "author": {"id": "https://openalex.org/A3", "display_name": "Cleo Example"},
+          "institutions": []
+        }
+      ]
+    },
+    {
+      "id": "https://openalex.org/W100000003",
+      "doi": "https://doi.org/10.0000/sample.3",
+      "display_name": "Sample paper on solar forecasting",
+      "publication_year": 2025,
+      "publication_date": "2025-03-15",
+      "language": "en",
+      "type": "article",
+      "cited_by_count": 20,
+      "open_access": {"is_oa": true, "oa_status": "green"},
+      "primary_location": {
+        "landing_page_url": "https://example.org/papers/3",
+        "source": {"id": "https://openalex.org/S2", "display_name": "Sample Solar Letters"}
+      },
+      "authorships": [
+        {
+          "author_position": "first",
+          "author": {"id": "https://openalex.org/A4", "display_name": "Dev Example"},
+          "institutions": [{"id": "https://openalex.org/I3", "display_name": "Institute Three"}]
+        },
+        {
+          "author_position": "middle",
+          "author": {"id": "https://openalex.org/A5", "display_name": "Eve Example"},
+          "institutions": [{"id": "https://openalex.org/I3", "display_name": "Institute Three"}]
+        },
+        {
+          "author_position": "last",
+          "author": {"id": "https://openalex.org/A6", "display_name": "Fay Example"},
+          "institutions": [{"id": "https://openalex.org/I4", "display_name": "Institute Four"}]
+        }
+      ]
+    }
+  ]
+}
