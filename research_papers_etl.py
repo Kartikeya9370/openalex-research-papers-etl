@@ -278,6 +278,10 @@ def load_to_sqlite(df, db_name=DB_NAME, table_name=TABLE_NAME):
         def normalize(value):
             if pd.isna(value):
                 return None
+            if isinstance(value, pd.Timestamp):
+                # sqlite3 cannot bind pandas Timestamps; store the same text format
+                # that earlier df.to_sql() loads produced (e.g. "2024-01-26 00:00:00").
+                return value.strftime("%Y-%m-%d %H:%M:%S")
             return value.item() if hasattr(value, "item") else value
 
         rows = [
