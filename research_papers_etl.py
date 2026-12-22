@@ -15,6 +15,7 @@ SEARCH_TOPIC = "renewable energy"
 START_YEAR = 2024
 END_YEAR = 2026
 PER_PAGE = 50
+MAX_PER_PAGE = 200  # OpenAlex page-size limit
 
 
 OPENALEX_API_KEY = os.getenv("OPENALEX_API_KEY")
@@ -420,7 +421,12 @@ def parse_args(argv=None):
     parser.add_argument(
         "--database", default=DB_NAME, help=f"SQLite output path (default: {DB_NAME})"
     )
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if args.start_year > args.end_year:
+        parser.error("--start-year must be less than or equal to --end-year")
+    if not 1 <= args.per_page <= MAX_PER_PAGE:
+        parser.error(f"--per-page must be between 1 and {MAX_PER_PAGE} (OpenAlex limit)")
+    return args
 
 
 def main(args=None):
