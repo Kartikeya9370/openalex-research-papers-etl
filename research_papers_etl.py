@@ -99,8 +99,26 @@ def extract_papers():
     raise RuntimeError("OpenAlex request ended without a response")
 
 
-def transform_to_dataframe(data):
+PAPER_COLUMNS = [
+    "paper_id",
+    "title",
+    "publication_year",
+    "publication_date",
+    "cited_by_count",
+    "is_open_access",
+    "oa_status",
+    "journal_name",
+    "first_author",
+    "author_count",
+    "institutions_count",
+    "language",
+    "doi",
+    "paper_url",
+    "search_topic",
+]
 
+
+def transform_to_dataframe(data):
     results = data.get("results", [])
     rows = []
 
@@ -146,13 +164,18 @@ def transform_to_dataframe(data):
 
         rows.append(row)
 
-    df = pd.DataFrame(rows)
+    # Fixed columns keep the schema stable even when the API returns no results.
+    df = pd.DataFrame(rows, columns=PAPER_COLUMNS)
     return df
 
 
 def quality_check_papers(df, expected_rows=None):
     """Return actionable quality issues for paper identifiers, dates, duplicates, and row drift."""
     issues = []
+    if df.empty:
+        issues.append(
+            "no papers to load: OpenAlex returned 0 results; widen --search-topic or the year range"
+        )
     if "paper_id" not in df.columns:
         issues.append("missing required column 'paper_id'")
         missing_ids = len(df)

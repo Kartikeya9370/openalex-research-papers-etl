@@ -1,6 +1,6 @@
 import pandas as pd
 
-from research_papers_etl import SEARCH_TOPIC, transform_to_dataframe
+from research_papers_etl import PAPER_COLUMNS, SEARCH_TOPIC, transform_to_dataframe
 
 
 def test_transform_flattens_nested_openalex_fields(sample_payload):
@@ -57,3 +57,11 @@ def test_transform_tolerates_explicit_nulls_in_nested_objects():
     assert pd.isna(frame.iloc[0]["paper_url"])
     assert pd.isna(frame.iloc[0]["is_open_access"])
     assert frame.iloc[1]["author_count"] == 0
+
+
+def test_transform_keeps_schema_for_empty_results():
+    frame = transform_to_dataframe({"results": []})
+
+    assert frame.empty
+    assert list(frame.columns) == PAPER_COLUMNS
+    assert len(PAPER_COLUMNS) == 15
